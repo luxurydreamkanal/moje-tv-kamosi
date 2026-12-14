@@ -22,13 +22,20 @@
   .step b{color:#fff}
   small{color:#6b7280}
   video{width:100%;border-radius:12px;background:#000;margin-top:12px}
-  .chlist{margin-top:16px;max-height:260px;overflow:auto}
-  .ch{display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;cursor:pointer;background:#111827;margin-bottom:6px}
+  .chlist{margin-top:16px;max-height:300px;overflow:auto}
+  .ch{display:flex;flex-direction:column;gap:4px;padding:10px;border-radius:10px;cursor:pointer;background:#111827;margin-bottom:6px}
   .ch:hover{background:#374151}
   .ch.active{background:#1d4ed8;color:#fff}
+  .ch .row{display:flex;align-items:center;gap:10px}
+  .ch .name{font-weight:bold}
   .ch .grp{margin-left:auto;font-size:11px;color:#9ca3af}
   .ch.active .grp{color:#dbeafe}
+  .ch .now{font-size:12px;color:#9ca3af}
+  .ch .now b{color:#e5e7eb;font-weight:600}
+  .ch.active .now b{color:#fff}
+  .ch .next{font-size:11px;color:#6b7280}
   .loading{color:#f59e0b;font-size:13px;margin-top:8px}
+  .epg{margin-top:10px;font-size:11px;color:#6b7280}
 </style>
 </head>
 <body>
@@ -47,6 +54,7 @@
     <video id="player" controls playsinline autoplay></video>
     <div id="status" class="loading"></div>
     <div id="list" class="chlist"></div>
+    <div class="epg" id="epgnote"></div>
 
     <div class="step" style="margin-top:20px">
       <b>📱 Chceš kanály trvalo v TiviMate?</b><br>
@@ -57,8 +65,24 @@
 <script>
 const PASSWORD = "kamosi2026";
 const PLAYLIST = "https://luxurydreamkanal.github.io/moje-tv-kamosi/playlist.m3u";
+const EPG_URL = "https://luxurydreamkanal.github.io/moje-tv-kamosi/epg.xml";
 let hls = null;
 let channels = [];
+let epgData = {};   // tvg-id -> [{title, desc, start, stop}]
+
+// Map playlist name -> EPG channel id
+const TUG = {
+  "HBO (Czech Republic)": "HBO.cz",
+  "HBO 2 (Czech Republic)": "HBO2.cz",
+  "HBO 3 (Czech Republic)": "HBO3.cz",
+  "Warner TV (Czech Republic)": "WarnerTV.cz",
+  "Investigation Discovery": "Crime.and.Investigation.cz",
+  "Cinemax": "CINEMAX.cz",
+  "Cinemax 2": "CINEMAX2.cz",
+  "TV Nova": "Nova.cz",
+  "TV Prima": "Prima.cz",
+  "Prima Max": "Prima.MAX.cz",
+};
 
 async function loadPlaylist(){
   try{
@@ -69,10 +93,11 @@ async function loadPlaylist(){
       if(lines[i].startsWith("#EXTINF")){
         const name = lines[i].split(",").pop().trim();
         const grp = (lines[i].match(/group-title="([^"]*)"/)||[])[1] || "";
+        const tvgid = (lines[i].match(/tvg-id="([^"]*)"/)||[])[1] || "";
         let url = lines[++i];
         while(i < lines.length && lines[i].startsWith("#EXTVLCOPT")) i++;
         url = lines[i];
-        channels.push({name, grp, url});
+        channels.push({name, grp, url, tvgid});
       }
     }
     renderList();
@@ -81,13 +106,60 @@ async function loadPlaylist(){
   }
 }
 
+async function loadEPG(){
+  try{
+    const res = await fetch(EPG_URL);
+    const text = await res.text();
+    const doc = new DOMParser().parseFromString(text, "text/xml");
+    // programmes grouped by channel id
+    doc.querySelectorAll("programme").forEach(p => {
+      const ch = p.getAttribute("channel");
+      const title = (p.querySelector("title")||{}).textContent || "";
+      const desc = (p.querySelector("desc")||{}).textContent || "";
+      const start = p.getAttribute("start") || "";
+      const stop = p.getAttribute("stop") || "";
+      if(!epgData[ch]) epgData[ch] = [];
+      epgData[ch].push({title, desc, start, stop});
+    });
+    renderList(); // re-render with EPG
+    document.getElementById("epgnote").textContent = "EPG načítané ✅";
+  }catch(e){
+    document.getElementById("epgnote").textContent = "EPG sa nepodarilo načítať.";
+  }
+}
+
+function fmtTime(str){
+  // XMLTV format: 20260101 120000 +0100
+  try{
+    const d = new Date(str.slice(0,4)+"-"+str.slice(4,6)+"-"+str.slice(6,8)+"T"+str.slice(9,11)+":"+str.slice(11,13)+":00");
+    return d.toLocaleTimeString("sk-SK",{hour:"2-digit",minute:"2-digit"});
+  }catch(e){ return ""; }
+}
+
+function nowNext(ch){
+  const list = epgData[ch.tvgid];
+  if(!list || !list.length) return {now:"", next:""};
+  const now = new Date();
+  let cur = null, nxt = null;
+  for(const p of list){
+    const st = p.start ? new Date(p.start.replace(/^(\d{4})(\d{2})(\d{2}) (\d{2})(\d{2})/, "$1-$2-$3T$4:$5")) : null;
+    if(!st) continue;
+    if(st <= now){ cur = p; }
+    else if(!nxt){ nxt = p; }
+  }
+  return {now: cur ? cur.title : "", next: nxt ? nxt.title : ""};
+}
+
 function renderList(){
   const el = document.getElementById("list");
   el.innerHTML = "";
   channels.forEach((ch, idx) => {
     const d = document.createElement("div");
     d.className = "ch";
-    d.innerHTML = `<span>▶️</span><span>${ch.name}</span><span class="grp">${ch.grp}</span>`;
+    const nn = nowNext(ch);
+    d.innerHTML = `<div class="row"><span>▶️</span><span class="name">${ch.name}</span><span class="grp">${ch.grp}</span></div>` +
+      (nn.now ? `<div class="now">📺 <b>${nn.now}</b></div>` : "") +
+      (nn.next ? `<div class="next">⏭ ${nn.next}</div>` : "");
     d.onclick = () => play(idx, d);
     el.appendChild(d);
   });
@@ -121,6 +193,7 @@ function check(){
     document.getElementById('content').classList.remove('hidden');
     document.getElementById('link').textContent = PLAYLIST;
     loadPlaylist();
+    loadEPG();
   } else {
     document.getElementById('msg').textContent = 'Zlé heslo, skús to znova.';
   }
