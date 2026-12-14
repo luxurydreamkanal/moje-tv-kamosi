@@ -167,11 +167,16 @@ function renderList(){
 
 function maybeProxy(url){
   // https strana + http stream = zmiesany obsah, browser ho zablokuje.
-  // Verejny CORS proxy (allorigins) to obchadza.
+  // Skusime viacero verejnych CORS proxy, kym nejake funguje.
   if(location.protocol === "https:" && url.startsWith("http://")){
-    return "https://api.allorigins.win/raw?url=" + encodeURIComponent(url);
+    const enc = encodeURIComponent(url);
+    return [
+      "https://api.allorigins.win/raw?url=" + enc,
+      "https://corsproxy.io/?url=" + enc,
+      "https://api.codetabs.com/v1/proxy?quest=" + url,
+    ];
   }
-  return url;
+  return [url];
 }
 
 function play(idx, el){
@@ -180,7 +185,8 @@ function play(idx, el){
   const ch = channels[idx];
   const v = document.getElementById("player");
   const st = document.getElementById("status");
-  const url = maybeProxy(ch.url);
+  const urls = maybeProxy(ch.url);
+  let url = urls[0];
   if(hls){ hls.destroy(); hls = null; }
   if(window.Hls && Hls.isSupported()){
     hls = new Hls();
@@ -188,7 +194,18 @@ function play(idx, el){
     hls.attachMedia(v);
     st.textContent = "Načítavam…";
     hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ st.textContent = ""; v.play(); });
-    hls.on(Hls.Events.ERROR, (e,data)=>{ if(data.fatal){ st.textContent = "Kanál sa nenačítal — skús iný."; } });
+    hls.on(Hls.Events.ERROR, (e,data)=>{
+      if(data.fatal){
+        // skús alternative proxy
+        const idx2 = urls.indexOf(url);
+        if(idx2 >= 0 && idx2 < urls.length-1){
+          url = urls[idx2+1];
+          hls.loadSource(url);
+        } else {
+          st.textContent = "Kanál sa nenačítal — skús iný.";
+        }
+      }
+    });
   } else if(v.canPlayType("application/vnd.apple.mpegurl")){
     v.src = url; v.play(); st.textContent = "";
   } else {
