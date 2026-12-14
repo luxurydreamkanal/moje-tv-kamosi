@@ -3,13 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Moje TV — prístup pre priateľov</title>
+<title>Moje TV</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
 <style>
-  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#e5e7eb;margin:0;padding:16px;display:flex;justify-content:center;align-items:center;min-height:100vh}
-  .card{background:#1f2937;border-radius:16px;padding:24px;max-width:420px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#e5e7eb;margin:0;padding:16px;display:flex;justify-content:center;min-height:100vh}
+  .card{background:#1f2937;border-radius:16px;padding:24px;max-width:520px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.4)}
   h1{font-size:22px;margin:0 0 8px}
   p{color:#9ca3af;margin:0 0 16px;font-size:14px}
-  input{width:100%;padding:12px;font-size:16px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;box-sizing:border-box}
+  input{width:100%;padding:12px;font-size:16px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff}
   button{width:100%;padding:12px;margin-top:12px;font-size:16px;border:none;border-radius:10px;background:#2563eb;color:#fff;cursor:pointer}
   button:hover{background:#1d4ed8}
   .hidden{display:none}
@@ -19,6 +21,14 @@
   .step{margin:14px 0;padding-left:8px;border-left:3px solid #374151}
   .step b{color:#fff}
   small{color:#6b7280}
+  video{width:100%;border-radius:12px;background:#000;margin-top:12px}
+  .chlist{margin-top:16px;max-height:260px;overflow:auto}
+  .ch{display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;cursor:pointer;background:#111827;margin-bottom:6px}
+  .ch:hover{background:#374151}
+  .ch.active{background:#1d4ed8;color:#fff}
+  .ch .grp{margin-left:auto;font-size:11px;color:#9ca3af}
+  .ch.active .grp{color:#dbeafe}
+  .loading{color:#f59e0b;font-size:13px;margin-top:8px}
 </style>
 </head>
 <body>
@@ -30,45 +40,87 @@
     <button onclick="check()">Odomknúť</button>
     <p id="msg" class="err"></p>
   </div>
+
   <div id="content" class="hidden">
-    <h1 class="ok">✅ Prístup odomknutý</h1>
-    <p>Toto je tvoj odkaz na kanály — funguje v mobile aj na TV.</p>
+    <h1 class="ok">▶️ Moje TV — online prehrávač</h1>
+    <p>Klikni na kanál a sleduj rovno v prehliadači.</p>
+    <video id="player" controls playsinline autoplay></video>
+    <div id="status" class="loading"></div>
+    <div id="list" class="chlist"></div>
 
-    <div class="step">
-      <b>📱 Mobil / tablet</b><br>
-      1. Otvor <a href="https://play.google.com/store/apps/details?id=ar.io.rfc" target="_blank">TiviMate</a> (Google Play)<br>
-      2. V TiviMate: Nastavenia → Pridať zoznam → <b>M3U playlist</b><br>
-      3. Vlož odkaz nižšie → Hotovo
-    </div>
-
-    <div class="step">
-      <b>📺 Televízia (Android TV / Fire Stick)</b><br>
-      1. Nainštaluj <b>TiviMate</b> z obchodu App Store<br>
-      2. Otvor TiviMate → Nastavenia → Pridať zoznam<br>
-      3. Vyber <b>M3U playlist</b> a vlož odkaz nižšie
-    </div>
-
-    <div class="step">
-      <b>🔗 Tvoj odkaz (playlist):</b><br>
-      <code id="link" style="word-break:break-all;color:#22c55e"></code><br>
-      <small>Dlhším podržením → Kopírovať</small>
-    </div>
-
-    <div class="step">
-      <b>❓ Kanál nefunguje?</b><br>
-      Požiadaj mňa, aby som playlist obnovil (trvá 2 minúty).
+    <div class="step" style="margin-top:20px">
+      <b>📱 Chceš kanály trvalo v TiviMate?</b><br>
+      Playlist odkaz: <code id="link" style="word-break:break-all;color:#22c55e"></code>
     </div>
   </div>
 </div>
 <script>
 const PASSWORD = "kamosi2026";
-const LINK = "https://raw.githubusercontent.com/luxurydreamkanal/moje-tv-kamosi/main/playlist.m3u";
+const PLAYLIST = "https://luxurydreamkanal.github.io/moje-tv-kamosi/playlist.m3u";
+let hls = null;
+let channels = [];
+
+async function loadPlaylist(){
+  try{
+    const res = await fetch(PLAYLIST);
+    const text = await res.text();
+    const lines = text.split(/\r?\n/);
+    for(let i=0;i<lines.length;i++){
+      if(lines[i].startsWith("#EXTINF")){
+        const name = lines[i].split(",").pop().trim();
+        const grp = (lines[i].match(/group-title="([^"]*)"/)||[])[1] || "";
+        let url = lines[++i];
+        while(i < lines.length && lines[i].startsWith("#EXTVLCOPT")) i++;
+        url = lines[i];
+        channels.push({name, grp, url});
+      }
+    }
+    renderList();
+  }catch(e){
+    document.getElementById("status").textContent = "Chyba pri načítaní playlistu.";
+  }
+}
+
+function renderList(){
+  const el = document.getElementById("list");
+  el.innerHTML = "";
+  channels.forEach((ch, idx) => {
+    const d = document.createElement("div");
+    d.className = "ch";
+    d.innerHTML = `<span>▶️</span><span>${ch.name}</span><span class="grp">${ch.grp}</span>`;
+    d.onclick = () => play(idx, d);
+    el.appendChild(d);
+  });
+}
+
+function play(idx, el){
+  document.querySelectorAll(".ch").forEach(c=>c.classList.remove("active"));
+  if(el) el.classList.add("active");
+  const ch = channels[idx];
+  const v = document.getElementById("player");
+  const st = document.getElementById("status");
+  if(hls){ hls.destroy(); hls = null; }
+  if(window.Hls && Hls.isSupported()){
+    hls = new Hls();
+    hls.loadSource(ch.url);
+    hls.attachMedia(v);
+    st.textContent = "Načítavam…";
+    hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ st.textContent = ""; v.play(); });
+    hls.on(Hls.Events.ERROR, (e,data)=>{ if(data.fatal){ st.textContent = "Kanál sa nenačítal — skús iný."; } });
+  } else if(v.canPlayType("application/vnd.apple.mpegurl")){
+    v.src = ch.url; v.play(); st.textContent = "";
+  } else {
+    st.textContent = "Tvoj prehliadač nepodporuje HLS.";
+  }
+}
+
 function check(){
   const v = document.getElementById('pass').value;
   if(v === PASSWORD){
     document.getElementById('gate').classList.add('hidden');
     document.getElementById('content').classList.remove('hidden');
-    document.getElementById('link').textContent = LINK;
+    document.getElementById('link').textContent = PLAYLIST;
+    loadPlaylist();
   } else {
     document.getElementById('msg').textContent = 'Zlé heslo, skús to znova.';
   }
