@@ -165,22 +165,32 @@ function renderList(){
   });
 }
 
+function maybeProxy(url){
+  // https strana + http stream = zmiesany obsah, browser ho zablokuje.
+  // Verejny CORS proxy (allorigins) to obchadza.
+  if(location.protocol === "https:" && url.startsWith("http://")){
+    return "https://api.allorigins.win/raw?url=" + encodeURIComponent(url);
+  }
+  return url;
+}
+
 function play(idx, el){
   document.querySelectorAll(".ch").forEach(c=>c.classList.remove("active"));
   if(el) el.classList.add("active");
   const ch = channels[idx];
   const v = document.getElementById("player");
   const st = document.getElementById("status");
+  const url = maybeProxy(ch.url);
   if(hls){ hls.destroy(); hls = null; }
   if(window.Hls && Hls.isSupported()){
     hls = new Hls();
-    hls.loadSource(ch.url);
+    hls.loadSource(url);
     hls.attachMedia(v);
     st.textContent = "Načítavam…";
     hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ st.textContent = ""; v.play(); });
     hls.on(Hls.Events.ERROR, (e,data)=>{ if(data.fatal){ st.textContent = "Kanál sa nenačítal — skús iný."; } });
   } else if(v.canPlayType("application/vnd.apple.mpegurl")){
-    v.src = ch.url; v.play(); st.textContent = "";
+    v.src = url; v.play(); st.textContent = "";
   } else {
     st.textContent = "Tvoj prehliadač nepodporuje HLS.";
   }
