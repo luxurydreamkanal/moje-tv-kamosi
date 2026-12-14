@@ -66,6 +66,10 @@
 const PASSWORD = "kamosi2026";
 const PLAYLIST = "https://luxurydreamkanal.github.io/moje-tv-kamosi/playlist.m3u";
 const EPG_URL = "https://luxurydreamkanal.github.io/moje-tv-kamosi/epg.xml";
+// Vlastny Cloudflare Worker proxy. Po nasadeni Workera (pozri worker.js)
+// sem vpln adresu, napr. "https://iptv-proxy.TVOJE-MENO.workers.dev".
+// Ak je prazdne, pouziju sa verejne CORS proxy ako fallback.
+const WORKER = "";
 let hls = null;
 let channels = [];
 let epgData = {};   // tvg-id -> [{title, desc, start, stop}]
@@ -165,13 +169,27 @@ function renderList(){
   });
 }
 
+function needsProxy(url){
+  return location.protocol === "https:" && url.startsWith("http://");
+}
+
+// Zoznam proxy: vlastny Worker (spolahlivy) ma prioritu, verejne
+// CORS proxy su fallback. Free verejne proxy zlyhavaju pri velkych
+// segmentoch (~50 %), su pouzitelne len ako zaloha.
+const PROXIES = WORKER
+  ? [u => WORKER + "/proxy/" + u]
+  : [
+      u => "https://api.allorigins.win/raw?url=" + encodeURIComponent(u),
+      u => "https://corsproxy.io/?url=" + encodeURIComponent(u),
+    ];
+
+function proxyAttempts(url){
+  return PROXIES.map(fn => fn(url));
+}
+
 function maybeProxy(url){
-  // Streamy su http, strana https -> browser zablokuje zmiesany obsah.
-  // Pouzijeme CORS proxy na VSETKY requesty (manifest aj segmenty).
-  if(location.protocol === "https:" && url.startsWith("http://")){
-    return "https://api.allorigins.win/raw?url=" + encodeURIComponent(url);
-  }
-  return url;
+  if(!needsProxy(url)) return url;
+  return proxyAttempts(url)[0];
 }
 
 function play(idx, el){
@@ -183,10 +201,14 @@ function play(idx, el){
   if(hls){ hls.destroy(); hls = null; }
   if(window.Hls && Hls.isSupported()){
     // Vlastny loader: kazdy request (manifest aj segmenty) ide cez proxy,
-    // inak by segmenty mali zle URL.
+    // inak by segmenty mali zle URL. Pri fatalite skusi dalsu proxy
+    // (fallback + retry), aby verejne proxy s 50 % uspešnostou aspon
+    // niekedy sahnali video.
+    let attempts = needsProxy(ch.url) ? proxyAttempts(ch.url) : null;
+    let proxyIdx = 0;
     class ProxyLoader extends Hls.DefaultConfig.loader {
       load(context, cfg, callbacks){
-        context.url = maybeProxy(context.url);
+        if(attempts) context.url = attempts[Math.min(proxyIdx, attempts.length - 1)];
         super.load(context, cfg, callbacks);
       }
     }
@@ -196,7 +218,15 @@ function play(idx, el){
     st.textContent = "Načítavam…";
     hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ st.textContent = ""; v.play(); });
     hls.on(Hls.Events.ERROR, (e,data)=>{
-      if(data.fatal){ st.textContent = "Kanál sa nenačítal — skús iný."; }
+      if(data.fatal){
+        if(attempts && proxyIdx < attempts.length - 1){
+          proxyIdx++;
+          st.textContent = "Prva zlyhala, skúšam dalšiu…";
+          hls.startLoad();
+        } else {
+          st.textContent = "Kanál sa nenačítal — skús iný.";
+        }
+      }
     });
   } else if(v.canPlayType("application/vnd.apple.mpegurl")){
     v.src = maybeProxy(ch.url); v.play(); st.textContent = "";
