@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moje TV — prístup pre priateľov</title>
+<style>
+  body{font-family:system-ui,-apple-system,sans-serif;background:#111827;color:#e5e7eb;margin:0;padding:16px;display:flex;justify-content:center;align-items:center;min-height:100vh}
+  .card{background:#1f2937;border-radius:16px;padding:24px;max-width:420px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.4)}
+  h1{font-size:22px;margin:0 0 8px}
+  p{color:#9ca3af;margin:0 0 16px;font-size:14px}
+  input{width:100%;padding:12px;font-size:16px;border-radius:10px;border:1px solid #374151;background:#111827;color:#fff;box-sizing:border-box}
+  button{width:100%;padding:12px;margin-top:12px;font-size:16px;border:none;border-radius:10px;background:#2563eb;color:#fff;cursor:pointer}
+  button:hover{background:#1d4ed8}
+  .hidden{display:none}
+  .ok{color:#22c55e;font-weight:bold}
+  .err{color:#ef4444}
+  a{color:#60a5fa}
+  .step{margin:14px 0;padding-left:8px;border-left:3px solid #374151}
+  .step b{color:#fff}
+  small{color:#6b7280}
+</style>
+</head>
+<body>
+<div class="card">
+  <div id="gate">
+    <h1>📺 Moje TV</h1>
+    <p>Zadaj prístupové heslo, ktoré si ti poslal.</p>
+    <input id="pass" type="password" placeholder="Heslo" autofocus>
+    <button onclick="check()">Odomknúť</button>
+    <p id="msg" class="err"></p>
+  </div>
+  <div id="content" class="hidden">
+    <h1 class="ok">✅ Prístup odomknutý</h1>
+    <p>Toto je tvoj odkaz na kanály — funguje v mobile aj na TV.</p>
+
+    <div class="step">
+      <b>📱 Mobil / tablet</b><br>
+      1. Otvor <a href="https://play.google.com/store/apps/details?id=ar.io.rfc" target="_blank">TiviMate</a> (Google Play)<br>
+      2. V TiviMate: Nastavenia → Pridať zoznam → <b>M3U playlist</b><br>
+      3. Vlož odkaz nižšie → Hotovo
+    </div>
+
+    <div class="step">
+      <b>📺 Televízia (Android TV / Fire Stick)</b><br>
+      1. Nainštaluj <b>TiviMate</b> z obchodu App Store<br>
+      2. Otvor TiviMate → Nastavenia → Pridať zoznam<br>
+      3. Vyber <b>M3U playlist</b> a vlož odkaz nižšie
+    </div>
+
+    <div class="step">
+      <b>🔗 Tvoj odkaz (playlist):</b><br>
+      <code id="link" style="word-break:break-all;color:#22c55e"></code><br>
+      <small>Dlhším podržením → Kopírovať</small>
+    </div>
+
+    <div class="step">
+      <b>❓ Kanál nefunguje?</b><br>
+      Požiadaj mňa, aby som playlist obnovil (trvá 2 minúty).
+    </div>
+  </div>
+</div>
+<script>
+const PASSWORD = "kamosi2026";
+const LINK = "https://raw.githubusercontent.com/luxurydreamkanal/moje-tv-kamosi/main/playlist.m3u";
+function check(){
+  const v = document.getElementById('pass').value;
+  if(v === PASSWORD){
+    document.getElementById('gate').classList.add('hidden');
+    document.getElementById('content').classList.remove('hidden');
+    document.getElementById('link').textContent = LINK;
+  } else {
+    document.getElementById('msg').textContent = 'Zlé heslo, skús to znova.';
+  }
+}
+document.getElementById('pass').addEventListener('keydown', e=>{ if(e.key==='Enter') check(); });
+</script>
+</body>
+</html>
