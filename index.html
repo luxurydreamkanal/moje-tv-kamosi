@@ -167,16 +167,11 @@ function renderList(){
 
 function maybeProxy(url){
   // Streamy su http, strana https -> browser zablokuje zmiesany obsah.
-  // Verejne CORS proxy su nestabilne, proto ich skusime po sebe.
+  // Pouzijeme CORS proxy na VSETKY requesty (manifest aj segmenty).
   if(location.protocol === "https:" && url.startsWith("http://")){
-    const enc = encodeURIComponent(url);
-    return [
-      "https://api.allorigins.win/raw?url=" + enc,
-      "https://corsproxy.io/?url=" + enc,
-      url, // posledny fallback: priamy
-    ];
+    return "https://api.allorigins.win/raw?url=" + encodeURIComponent(url);
   }
-  return [url];
+  return url;
 }
 
 function play(idx, el){
@@ -185,28 +180,26 @@ function play(idx, el){
   const ch = channels[idx];
   const v = document.getElementById("player");
   const st = document.getElementById("status");
-  const urls = maybeProxy(ch.url);
-  let url = urls[0];
   if(hls){ hls.destroy(); hls = null; }
   if(window.Hls && Hls.isSupported()){
-    hls = new Hls();
-    hls.loadSource(url);
+    // Vlastny loader: kazdy request (manifest aj segmenty) ide cez proxy,
+    // inak by segmenty mali zle URL.
+    class ProxyLoader extends Hls.DefaultConfig.loader {
+      load(context, cfg, callbacks){
+        context.url = maybeProxy(context.url);
+        super.load(context, cfg, callbacks);
+      }
+    }
+    hls = new Hls({ loader: ProxyLoader });
+    hls.loadSource(ch.url);
     hls.attachMedia(v);
     st.textContent = "Načítavam…";
     hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ st.textContent = ""; v.play(); });
     hls.on(Hls.Events.ERROR, (e,data)=>{
-      if(data.fatal){
-        const idx2 = urls.indexOf(url);
-        if(idx2 >= 0 && idx2 < urls.length-1){
-          url = urls[idx2+1];
-          hls.loadSource(url);
-        } else {
-          st.textContent = "Kanál sa nenačítal — skús iný.";
-        }
-      }
+      if(data.fatal){ st.textContent = "Kanál sa nenačítal — skús iný."; }
     });
   } else if(v.canPlayType("application/vnd.apple.mpegurl")){
-    v.src = url; v.play(); st.textContent = "";
+    v.src = maybeProxy(ch.url); v.play(); st.textContent = "";
   } else {
     st.textContent = "Tvoj prehliadač nepodporuje HLS.";
   }
