@@ -167,13 +167,13 @@ function renderList(){
 
 function maybeProxy(url){
   // Streamy su http, strana https -> browser zablokuje zmiesany obsah.
-  // Riešenie: access to cez verejny proxy, alebo(user otvorí stranu ako http).
-  // GitHub Pages vynucuje https, preto pouzijeme proxy s fallbackom.
+  // Verejne CORS proxy su nestabilne, proto ich skusime po sebe.
   if(location.protocol === "https:" && url.startsWith("http://")){
     const enc = encodeURIComponent(url);
     return [
       "https://api.allorigins.win/raw?url=" + enc,
-      url, // fallback: priamy (funguje ak user nema zmiesany obsah problem)
+      "https://corsproxy.io/?url=" + enc,
+      url, // posledny fallback: priamy
     ];
   }
   return [url];
@@ -196,7 +196,6 @@ function play(idx, el){
     hls.on(Hls.Events.MANIFEST_PARSED, ()=>{ st.textContent = ""; v.play(); });
     hls.on(Hls.Events.ERROR, (e,data)=>{
       if(data.fatal){
-        // skús alternative proxy
         const idx2 = urls.indexOf(url);
         if(idx2 >= 0 && idx2 < urls.length-1){
           url = urls[idx2+1];
