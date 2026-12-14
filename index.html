@@ -166,14 +166,14 @@ function renderList(){
 }
 
 function maybeProxy(url){
-  // https strana + http stream = zmiesany obsah, browser ho zablokuje.
-  // Skusime viacero verejnych CORS proxy, kym nejake funguje.
+  // Streamy su http, strana https -> browser zablokuje zmiesany obsah.
+  // Riešenie: access to cez verejny proxy, alebo(user otvorí stranu ako http).
+  // GitHub Pages vynucuje https, preto pouzijeme proxy s fallbackom.
   if(location.protocol === "https:" && url.startsWith("http://")){
     const enc = encodeURIComponent(url);
     return [
       "https://api.allorigins.win/raw?url=" + enc,
-      "https://corsproxy.io/?url=" + enc,
-      "https://api.codetabs.com/v1/proxy?quest=" + url,
+      url, // fallback: priamy (funguje ak user nema zmiesany obsah problem)
     ];
   }
   return [url];
